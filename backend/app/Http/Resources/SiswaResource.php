@@ -100,7 +100,7 @@ class SiswaResource extends JsonResource
             'status' => $this->status,
             'asalData' => $this->asal_data,
 
-            'riwayatKelas' => [],
+            'riwayatKelas' => $this->riwayat_kelas ?? [],
 
             'nilai' => $this->whenLoaded('nilai', fn () => $this->nilai->map(fn ($n) => array_merge([
                 'id' => $n->id,

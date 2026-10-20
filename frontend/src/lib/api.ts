@@ -1,7 +1,7 @@
-import { Siswa, NilaiSemester } from "@/types/siswa";
+import { Siswa, NilaiSemester, emptySiswa } from "@/types/siswa";
 import { ImportLog } from "@/types/importLog";
 import * as db from "./db";
-import { PengaturanSekolah, gabungkanDenganDefault, buatPembuatNis, formatNis } from "./pengaturan";
+import { PengaturanSekolah, gabungkanDenganDefault } from "./pengaturan";
 import { tahunAjaranSekarang } from "./tahunAjaran";
 import { bacaToken, tandaiSesiBerakhir } from "./authToken";
 import type { AkunLogin } from "./auth";
@@ -85,6 +85,23 @@ async function delaySedikit() {
 const TTL_SISWA = 2 * 60_000;
 const TTL_REFERENSI = 5 * 60_000; // tahun ajaran & pengaturan jarang berubah
 
+/**
+ * Server mengirim kolom yang belum diisi sebagai null. Form hanya paham teks kosong, jadi null diganti
+ * nilai kosong bawaan (sama seperti siswa baru). Tanpa ini React memunculkan error "value prop should not be null".
+ */
+function lengkapiSiswa(dariServer: Siswa): Siswa {
+  const dasar = emptySiswa();
+  const tanpaNull = (o: unknown): Record<string, unknown> =>
+    Object.fromEntries(Object.entries((o ?? {}) as Record<string, unknown>).filter(([, v]) => v !== null && v !== undefined));
+  return {
+    ...dasar,
+    ...tanpaNull(dariServer),
+    ayah: { ...dasar.ayah, ...tanpaNull(dariServer.ayah) },
+    ibu: { ...dasar.ibu, ...tanpaNull(dariServer.ibu) },
+    wali: { ...dasar.wali, ...tanpaNull(dariServer.wali) },
+  } as Siswa;
+}
+
 /** Daftar siswa; dipakai ulang dari cache antar halaman (dikosongkan setiap ada simpan/hapus/impor). */
 export function getSiswaList(): Promise<Siswa[]> {
   return dariCache("siswa:list", TTL_SISWA, ambilSiswaList);
@@ -94,7 +111,7 @@ async function ambilSiswaList(): Promise<Siswa[]> {
   // ENDPOINT LARAVEL: GET /api/siswa -> { data: Siswa[] }
   if (pakaiApiSungguhan) {
     const res = await panggil<ApiEnvelope<Siswa[]>>("/siswa?per_page=5000");
-    return terapkanLulusOtomatis(res?.data ?? [], await tahunUntukAturanLulus());
+    return terapkanLulusOtomatis((res?.data ?? []).map(lengkapiSiswa), await tahunUntukAturanLulus());
   }
   await delaySedikit();
   return terapkanLulusOtomatis(db.dbList(), await tahunUntukAturanLulus());
@@ -104,7 +121,7 @@ export async function getSiswaById(id: string): Promise<Siswa | null> {
   // ENDPOINT LARAVEL: GET /api/siswa/{id}
   if (pakaiApiSungguhan) {
     const res = await panggil<ApiEnvelope<Siswa>>(`/siswa/${id}`);
-    return res ? terapkanLulusOtomatis([res.data], await tahunUntukAturanLulus())[0] : null;
+    return res ? terapkanLulusOtomatis([lengkapiSiswa(res.data)], await tahunUntukAturanLulus())[0] : null;
   }
   await delaySedikit();
   const lokal = db.dbGet(id);
@@ -148,7 +165,7 @@ async function simpanSiswaKeSumber(siswa: Siswa): Promise<Siswa> {
       body: JSON.stringify({ ...siswa, status }),
     });
     if (!res) throw new ApiError("Data siswa gagal disimpan.");
-    return res.data;
+    return lengkapiSiswa(res.data);
   }
   await delaySedikit();
   const status = await statusUntukDisimpan(siswa, db.dbGet(siswa.id)?.status);
@@ -382,51 +399,6 @@ export async function simpanPengaturan(p: PengaturanSekolah): Promise<Pengaturan
     hapusCache("pengaturan");
   }
 }
-
-export type ModeNis = "baru" | "ulang";
-
-/**
- * Terapkan NIS ke siswa satu tahun masuk.
- *  - "baru"  : hanya siswa yang belum punya NIS, nomor lanjut dari yang terbesar.
- *  - "ulang" : semua siswa tahun itu dinomori ulang dari 1, sesuai urutan data masuk.
- * NIS selalu unik. Mengembalikan jumlah siswa yang diubah.
- */
-export async function terapkanNisTahunMasuk(tahunMasuk: number, pola: string, mode: ModeNis): Promise<number> {
-  try {
-    return await terapkanNisKeSumber(tahunMasuk, pola, mode);
-  } finally {
-    hapusCache("siswa:");
-  }
-}
-
-async function terapkanNisKeSumber(tahunMasuk: number, pola: string, mode: ModeNis): Promise<number> {
-  // ENDPOINT LARAVEL: POST /api/siswa/terapkan-nis { tahunMasuk, pola, mode } -> { jumlah }
-  if (pakaiApiSungguhan) {
-    const res = await panggil<{ jumlah: number }>("/siswa/terapkan-nis", {
-      method: "POST",
-      body: JSON.stringify({ tahunMasuk, pola, mode }),
-    });
-    return res?.jumlah ?? 0;
-  }
-  await delaySedikit();
-  const semua = db.dbList(); // urutan array = urutan data masuk
-  const target = semua.filter((s) => s.tahunMasuk === tahunMasuk);
-  if (mode === "ulang") {
-    const diluar = semua.filter((s) => s.tahunMasuk !== tahunMasuk).map((s) => s.nomorInduk);
-    let urut = 1;
-    for (const s of target) {
-      let nis = formatNis(pola, tahunMasuk, urut++);
-      while (diluar.includes(nis)) nis = formatNis(pola, tahunMasuk, urut++);
-      db.dbUpsert({ ...s, nomorInduk: nis });
-    }
-    return target.length;
-  }
-  const pembuat = buatPembuatNis(pola, tahunMasuk, semua.map((s) => s.nomorInduk));
-  const belum = target.filter((s) => !s.nomorInduk?.trim());
-  belum.forEach((s) => db.dbUpsert({ ...s, nomorInduk: pembuat.berikutnya() }));
-  return belum.length;
-}
-
 
 // ============================================================
 // TAHUN AJARAN / TAHUN MASUK (dari database)

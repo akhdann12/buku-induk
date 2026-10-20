@@ -29,8 +29,6 @@ class PengaturanController extends Controller
             'website' => 'nullable|string|max:150',
             'kepalaSekolah' => 'nullable|string|max:150',
             'nipKepsek' => 'nullable|string|max:30',
-            'kodeSekolah' => ['nullable', 'string', 'max:10', 'regex:/^[A-Za-z0-9-]+$/'],
-            'digitUrut' => 'nullable|integer|min:2|max:6',
         ]);
 
         $baris = Pengaturan::updateOrCreate(['kunci' => self::KUNCI], ['nilai' => $data]);

@@ -2,7 +2,6 @@ import { Siswa, RiwayatKelas, emptySiswa } from "@/types/siswa";
 import { ImportLog } from "@/types/importLog";
 import { Tingkat, tingkatDariKelas } from "@/lib/templateMapel";
 import { SiswaDapodik, hitungAngkatan } from "@/lib/parseDapodik";
-import { PengaturanSekolah, buatPembuatNis, polaNis } from "@/lib/pengaturan";
 
 /**
  * Membandingkan isi file Dapodik terbaru dengan data yang sudah ada di Buku Induk.
@@ -17,8 +16,6 @@ export interface KonteksDiff {
   tahunAjaran: string;
   tanggalUnduh: string | null;
   logTerakhir: ImportLog | null;
-  /** Dipakai untuk membuat NIS siswa baru yang NIPD-nya kosong di Dapodik (aturan dari menu Pengaturan). */
-  pengaturan: PengaturanSekolah;
 }
 
 export interface BarisPerubahan {
@@ -57,6 +54,8 @@ export interface HasilDiff {
     kembaliAktif: number;
     hilang: number;
     nisKosong: number;
+    /** Siswa baru yang NIS-nya sama dengan siswa lain; NIS-nya dikosongkan supaya tidak kembar. */
+    nisKembar: number;
   };
 }
 
@@ -135,20 +134,10 @@ export function bandingkan(incoming: SiswaDapodik[], existing: Siswa[], ctx: Kon
   const perubahan: BarisPerubahan[] = [];
   let tingkatTurun = 0;
 
-  // Penomoran NIS untuk siswa baru: NIS dari file dipakai kalau ada dan belum dipakai siswa lain,
-  // selain itu dibuat berurutan sesuai aturan di Pengaturan (mis. 26.K.001).
-  const tahunMulaiTa = Number(ctx.tahunAjaran.slice(0, 4));
-  const nisAda = existing.map((s) => s.nomorInduk);
-  const pembuatPerTahun = new Map<number, ReturnType<typeof buatPembuatNis>>();
-  const nisBaruTerpakai = new Set<string>();
-  const pembuatUntuk = (tahun: number) => {
-    let p = pembuatPerTahun.get(tahun);
-    if (!p) {
-      p = buatPembuatNis(polaNis(ctx.pengaturan), tahun, nisAda);
-      pembuatPerTahun.set(tahun, p);
-    }
-    return p;
-  };
+  // NIS siswa baru diambil apa adanya dari kolom NIPD Dapodik. Kalau ternyata sama dengan NIS siswa lain
+  // (di sistem atau baris lain di file), dikosongkan supaya aturan "NIS tidak boleh kembar" tidak bentrok.
+  const nisTerpakai = new Set(existing.map((s) => (s.nomorInduk ?? "").trim()).filter(Boolean));
+  let nisKembar = 0;
 
   for (const d of incoming) {
     const tahunMasuk = tahunMasukDari(d.tingkat, ctx.tahunAjaran);
@@ -156,14 +145,13 @@ export function bandingkan(incoming: SiswaDapodik[], existing: Siswa[], ctx: Kon
     const ex = peta.get(d.nisn);
 
     if (!ex) {
-      const pembuat = pembuatUntuk(tahunMasuk ?? tahunMulaiTa);
       let nomorInduk = (data.nomorInduk ?? "").trim();
-      if (nomorInduk && !pembuat.sudahDipakai(nomorInduk) && !nisBaruTerpakai.has(nomorInduk)) {
-        pembuat.tandaiTerpakai(nomorInduk);
-      } else {
-        nomorInduk = pembuat.berikutnya();
+      if (nomorInduk && nisTerpakai.has(nomorInduk)) {
+        nomorInduk = "";
+        nisKembar++;
+      } else if (nomorInduk) {
+        nisTerpakai.add(nomorInduk);
       }
-      nisBaruTerpakai.add(nomorInduk);
       const hasil = emptySiswa({
         ...data,
         nomorInduk,
@@ -234,6 +222,7 @@ export function bandingkan(incoming: SiswaDapodik[], existing: Siswa[], ctx: Kon
     kembaliAktif: hitung("kembali_aktif"),
     hilang: hilang.length,
     nisKosong,
+    nisKembar,
   };
 
   // ---- peringatan ----
@@ -277,7 +266,10 @@ export function bandingkan(incoming: SiswaDapodik[], existing: Siswa[], ctx: Kon
     peringatan.push({ level: "info", pesan: `Tahun ajaran sama dengan upload terakhir (${prevTa}): dianggap pembaruan data biasa, tidak ada siswa yang naik kelas.` });
   }
   if (nisKosong > 0) {
-    peringatan.push({ level: "info", pesan: `${nisKosong} siswa lama belum punya NIS (NIPD di Dapodik juga kosong). NIS siswa baru dibuat otomatis sesuai Pengaturan.` });
+    peringatan.push({ level: "info", pesan: `${nisKosong} siswa belum punya NIS karena kolom NIPD di Dapodik kosong. Bisa dilengkapi lewat Dapodik atau diisi manual di Buku Induk.` });
+  }
+  if (nisKembar > 0) {
+    peringatan.push({ level: "info", pesan: `${nisKembar} siswa baru memakai NIS yang sama dengan siswa lain, jadi NIS-nya dikosongkan. Cek NIPD-nya di Dapodik.` });
   }
 
   return {

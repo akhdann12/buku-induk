@@ -38,7 +38,6 @@ Route::middleware(['auth:sanctum', 'peran:super_admin,admin,pengawas'])->group(f
 
 // ---- Super Admin + Admin (ubah data) ----
 Route::middleware(['auth:sanctum', 'peran:super_admin,admin'])->group(function () {
-    Route::post('siswa/terapkan-nis', [SiswaController::class, 'terapkanNis']);
     Route::post('siswa/impor-massal', [SiswaController::class, 'imporMassal']);
     Route::post('nilai/simpan-massal', [SiswaController::class, 'simpanNilaiMassal']);
     Route::post('siswa', [SiswaController::class, 'store']);

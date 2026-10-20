@@ -1,46 +1,25 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import Shell from "@/components/Shell";
-import { getPengaturan, simpanPengaturan, getSiswaList, terapkanNisTahunMasuk, listTahunMasuk, ModeNis } from "@/lib/api";
-import { PengaturanSekolah, PENGATURAN_DEFAULT, bersihkanKode, formatNis, polaNis } from "@/lib/pengaturan";
-import { tahunAjaranSekarang, duaDigit } from "@/lib/tahunAjaran";
-import { Siswa } from "@/types/siswa";
+import { getPengaturan, simpanPengaturan } from "@/lib/api";
+import { PengaturanSekolah, PENGATURAN_DEFAULT } from "@/lib/pengaturan";
+import { tahunAjaranSekarang } from "@/lib/tahunAjaran";
 
 export default function SettingsPage() {
   const [p, setP] = useState<PengaturanSekolah>(PENGATURAN_DEFAULT);
-  const [siswa, setSiswa] = useState<Siswa[]>([]);
   const [loading, setLoading] = useState(true);
   const [menyimpan, setMenyimpan] = useState(false);
   const [pesan, setPesan] = useState<string | null>(null);
-  const [terapkanBusy, setTerapkanBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [tahunPilih, setTahunPilih] = useState<number>(() => tahunAjaranSekarang().tahunMulai);
-  const [mode, setMode] = useState<ModeNis>("baru");
-  const [tahunDb, setTahunDb] = useState<number[]>([]);
   const ta = tahunAjaranSekarang();
 
   useEffect(() => {
-    Promise.all([getPengaturan(), getSiswaList(), listTahunMasuk()])
-      .then(([pengaturan, list, tahun]) => {
-        setP(pengaturan);
-        setSiswa(list);
-        setTahunDb(tahun.map((t) => t.tahunMulai));
-      })
+    getPengaturan()
+      .then(setP)
       .catch((e: Error) => setError(e.message))
       .finally(() => setLoading(false));
   }, []);
-
-  const tahunTampil = useMemo(() => {
-    const set = new Set<number>(tahunDb); // tahun ajaran dari database
-    siswa.forEach((s) => s.tahunMasuk && set.add(s.tahunMasuk));
-    return Array.from(set).sort((a, b) => b - a);
-  }, [siswa, tahunDb]);
-
-  const siswaTahunIni = siswa.filter((s) => s.tahunMasuk === tahunPilih);
-  const belumPunyaNis = siswaTahunIni.filter((s) => !s.nomorInduk?.trim()).length;
-  const yangAkanDiubah = mode === "baru" ? belumPunyaNis : siswaTahunIni.length;
-  const pola = polaNis(p);
 
   const set = <K extends keyof PengaturanSekolah>(key: K, value: PengaturanSekolah[K]) =>
     setP((prev) => ({ ...prev, [key]: value }));
@@ -57,36 +36,13 @@ export default function SettingsPage() {
     setTimeout(() => setPesan(null), 4000);
   }
 
-  async function terapkan() {
-    if (yangAkanDiubah === 0) {
-      setPesan(mode === "baru" ? "Semua siswa angkatan ini sudah punya NIS." : "Belum ada siswa di angkatan ini.");
-      return;
-    }
-    if (mode === "ulang") {
-      const ok = window.confirm(
-        `NIS ${siswaTahunIni.length} siswa angkatan ${duaDigit(tahunPilih)} akan diganti dan dinomori ulang mulai dari ${formatNis(pola, tahunPilih, 1)}, sesuai urutan data masuk.\n\nLanjutkan?`
-      );
-      if (!ok) return;
-    }
-    setTerapkanBusy(true);
-    try {
-      await simpanPengaturan(p); // simpan kode & digit dulu supaya sama dengan yang diterapkan
-      const diubah = await terapkanNisTahunMasuk(tahunPilih, pola, mode);
-      setSiswa(await getSiswaList());
-      setPesan(`${diubah} siswa angkatan ${duaDigit(tahunPilih)} sudah diberi NIS.`);
-    } catch (e) {
-      setPesan((e as Error).message);
-    }
-    setTerapkanBusy(false);
-  }
-
   return (
     <Shell crumb="Pengaturan" peranDiizinkan={["super_admin", "admin"]} mainClassName="flex-1 overflow-x-hidden overflow-y-auto bg-gray-50 p-6">
       <div className="max-w-3xl mx-auto space-y-5">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Pengaturan</h1>
           <p className="text-sm text-gray-500 mt-1">
-            Template data sekolah yang dipakai untuk kop cetak dan penomoran siswa yang masuk.
+            Template data sekolah yang dipakai untuk kop surat dan lembar cetak Buku Induk.
           </p>
         </div>
 
@@ -131,78 +87,6 @@ export default function SettingsPage() {
           </p>
         </Card>
 
-        <Card icon="fa-solid fa-hashtag" title="Penomoran NIS">
-          <p className="text-[11px] text-gray-500 mb-4">
-            Format: <Kode>tahun masuk (2 digit)</Kode>.<Kode>kode sekolah</Kode>.<Kode>nomor urut</Kode>. Nomor urut mengikuti urutan data
-            masuk dan tidak pernah sama dengan siswa lain.
-          </p>
-          <div className="grid grid-cols-2 gap-4">
-            <Field label="Kode sekolah" value={p.kodeSekolah} onChange={(v) => set("kodeSekolah", bersihkanKode(v))} />
-            <div>
-              <label className="text-xs font-medium text-gray-600 block mb-1">Jumlah digit nomor urut</label>
-              <select
-                value={p.digitUrut}
-                onChange={(e) => set("digitUrut", Number(e.target.value))}
-                className="w-full text-sm border border-gray-300 rounded-md px-3 py-1.5 bg-white focus:outline-none focus:ring-1 focus:ring-blue-500"
-              >
-                {[2, 3, 4, 5].map((n) => (
-                  <option key={n} value={n}>
-                    {n} digit ({"0".repeat(n - 1)}1)
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-          <p className="text-xs text-gray-600 mt-3">
-            Contoh hasil:{" "}
-            <span className="font-mono font-semibold text-gray-800">
-              {formatNis(pola, 2026, 1)}, {formatNis(pola, 2026, 2)}, {formatNis(pola, 2026, 3)}
-            </span>
-          </p>
-
-          <div className="mt-5 pt-5 border-t border-gray-100">
-            <h4 className="text-sm font-bold text-gray-800 mb-3">Terapkan ke data siswa</h4>
-            <div className="space-y-3">
-              <div>
-                <label className="text-xs font-medium text-gray-600 block mb-1">Tahun masuk</label>
-                <select
-                  value={tahunPilih}
-                  onChange={(e) => setTahunPilih(Number(e.target.value))}
-                  className="w-full text-sm border border-gray-300 rounded-md px-3 py-1.5 bg-white focus:outline-none focus:ring-1 focus:ring-blue-500"
-                >
-                  {tahunTampil.map((t) => (
-                    <option key={t} value={t}>
-                      Masuk {t} (angkatan {duaDigit(t)})
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="text-xs font-medium text-gray-600 block mb-1">Mau diapakan?</label>
-                <select
-                  value={mode}
-                  onChange={(e) => setMode(e.target.value as ModeNis)}
-                  className="w-full text-sm border border-gray-300 rounded-md px-3 py-1.5 bg-white focus:outline-none focus:ring-1 focus:ring-blue-500"
-                >
-                  <option value="baru">Buat NIS untuk siswa yang belum punya NIS</option>
-                  <option value="ulang">Update: nomori ulang semua siswa angkatan ini</option>
-                </select>
-              </div>
-              <p className="text-[11px] text-gray-500">
-                Angkatan {duaDigit(tahunPilih)}: {siswaTahunIni.length} siswa, {belumPunyaNis} belum punya NIS.{" "}
-                {mode === "ulang" && "Penomoran ulang mengganti NIS yang sudah ada, urut dari data yang masuk lebih dulu."}
-              </p>
-              <button
-                onClick={terapkan}
-                disabled={terapkanBusy || loading}
-                className="w-full text-sm font-semibold text-white bg-[#1e3a8a] hover:bg-blue-900 disabled:opacity-50 px-4 py-2 rounded-md"
-              >
-                {terapkanBusy ? "Menerapkan..." : `Terapkan ke ${yangAkanDiubah} siswa`}
-              </button>
-            </div>
-          </div>
-        </Card>
-
         <div className="flex items-center justify-end gap-3">
           {pesan && <span className="text-xs text-gray-600">{pesan}</span>}
           <button
@@ -230,10 +114,6 @@ function Card({ icon, title, children }: { icon: string; title: string; children
       {children}
     </div>
   );
-}
-
-function Kode({ children }: { children: React.ReactNode }) {
-  return <code className="bg-gray-100 px-1 rounded">{children}</code>;
 }
 
 function Field({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {

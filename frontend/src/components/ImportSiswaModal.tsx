@@ -6,7 +6,6 @@ import { bandingkan, siapkanDaftarSimpan, Keputusan, BarisHilang } from "@/lib/i
 import { bacaBarisMentah } from "@/lib/parseExcelFile";
 import {
   getSiswaList,
-  getPengaturan,
   simpanImportDapodikFull,
   deleteSiswa,
   listImportLog,
@@ -14,7 +13,6 @@ import {
   listTahunMasuk,
   tambahTahunAjaran,
 } from "@/lib/api";
-import { PengaturanSekolah, PENGATURAN_DEFAULT } from "@/lib/pengaturan";
 import { Siswa } from "@/types/siswa";
 import { ImportLog } from "@/types/importLog";
 import ProgressBawah from "@/components/ProgressBawah";
@@ -45,7 +43,6 @@ export default function ImportSiswaModal({ onClose, onSelesai }: { onClose: () =
   const [existing, setExisting] = useState<Siswa[]>([]);
   const [logTerakhir, setLogTerakhir] = useState<ImportLog | null>(null);
   const [siap, setSiap] = useState(false);
-  const [pengaturan, setPengaturan] = useState<PengaturanSekolah>(PENGATURAN_DEFAULT);
   const [progres, setProgres] = useState<{ selesai: number; total: number } | null>(null);
   const [errorSimpan, setErrorSimpan] = useState<string | null>(null);
 
@@ -64,10 +61,9 @@ export default function ImportSiswaModal({ onClose, onSelesai }: { onClose: () =
   useEffect(() => {
     (async () => {
       try {
-        const [list, log, pengaturanSekolah] = await Promise.all([getSiswaList(), listImportLog(), getPengaturan()]);
+        const [list, log] = await Promise.all([getSiswaList(), listImportLog()]);
         setExisting(list);
         setLogTerakhir(log[0] ?? null);
-        setPengaturan(pengaturanSekolah);
         setSiap(true);
       } catch (e) {
         setErrorFile(e instanceof Error ? e.message : "Data siswa gagal dimuat. Coba tutup lalu buka lagi.");
@@ -101,8 +97,8 @@ export default function ImportSiswaModal({ onClose, onSelesai }: { onClose: () =
   const taValid = /^\d{4}\/\d{4}$/.test(tahunAjaran) && Number(tahunAjaran.slice(5)) === Number(tahunAjaran.slice(0, 4)) + 1;
 
   const ctx = useMemo(
-    () => ({ tahunAjaran, tanggalUnduh: hasilBaca?.meta.tanggalUnduh ?? null, logTerakhir, pengaturan }),
-    [tahunAjaran, hasilBaca, logTerakhir, pengaturan]
+    () => ({ tahunAjaran, tanggalUnduh: hasilBaca?.meta.tanggalUnduh ?? null, logTerakhir }),
+    [tahunAjaran, hasilBaca, logTerakhir]
   );
 
   const diff = useMemo(() => {
@@ -330,7 +326,7 @@ export default function ImportSiswaModal({ onClose, onSelesai }: { onClose: () =
                   <p className="text-[11px] text-gray-500">
                     {diff.ringkasan.diperbarui} siswa lama dilengkapi datanya, {diff.ringkasan.tidakBerubah} tidak berubah. Isian yang sudah ada di Buku Induk tidak
                     ditimpa; Dapodik hanya mengisi yang masih kosong, sedangkan kelas, jurusan, dan tahun masuk selalu mengikuti Dapodik.
-                    NIS siswa baru yang kosong di Dapodik dibuat otomatis sesuai Pengaturan.
+                    NIS diambil apa adanya dari kolom NIPD di Dapodik.
                   </p>
 
                   {/* Per angkatan */}

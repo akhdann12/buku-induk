@@ -52,6 +52,7 @@ class SiswaController extends Controller
         'putusSekolahTanggal' => 'putus_sekolah_tanggal', 'putusSekolahAlasan' => 'putus_sekolah_alasan',
         'catatanPenting' => 'catatan_penting',
         'kelas' => 'kelas', 'jurusan' => 'jurusan', 'tahunMasuk' => 'tahun_masuk', 'status' => 'status', 'asalData' => 'asal_data',
+        'riwayatKelas' => 'riwayat_kelas',
     ];
 
     /** Daftar semua siswa. Bisa difilter lewat query ?status=&kelas=&q= */
@@ -74,77 +75,6 @@ class SiswaController extends Controller
         }
 
         return SiswaResource::collection($query->orderBy('nama_lengkap')->paginate($request->integer('per_page', 50)));
-    }
-
-    /**
-     * Beri NIS ke siswa satu tahun masuk. NIS selalu unik.
-     * Body: { tahunMasuk: 2026, pola: "{YY}.K.{URUT3}", mode: "baru" | "ulang" }
-     *  - baru  : hanya siswa yang belum punya NIS, nomor lanjut dari yang terbesar yang sudah ada.
-     *  - ulang : semua siswa tahun itu dinomori ulang dari 1 sesuai urutan data masuk (urutan_masuk).
-     */
-    public function terapkanNis(Request $request)
-    {
-        $data = $request->validate([
-            'tahunMasuk' => 'required|integer|min:1990|max:2100',
-            'pola' => ['required', 'string', 'max:60', 'regex:/\{URUT[1-9]\}/'],
-            'mode' => 'required|in:baru,ulang',
-        ]);
-        $tahun = (int) $data['tahunMasuk'];
-        $pola = $data['pola'];
-
-        $jumlah = DB::transaction(function () use ($tahun, $pola, $data) {
-            $urutan = fn () => Siswa::where('tahun_masuk', $tahun)->orderBy('urutan_masuk')->orderBy('created_at')->orderBy('id');
-
-            if ($data['mode'] === 'ulang') {
-                $daftar = $urutan()->get();
-                // Kosongkan dulu supaya penomoran ulang tidak bentrok dengan aturan unik di database.
-                Siswa::where('tahun_masuk', $tahun)->update(['nomor_induk' => null]);
-                $dipakai = array_flip(Siswa::whereNotNull('nomor_induk')->pluck('nomor_induk')->all());
-                $urut = 0;
-            } else {
-                $daftar = $urutan()->where(fn ($q) => $q->whereNull('nomor_induk')->orWhere('nomor_induk', ''))->get();
-                $dipakai = array_flip(Siswa::whereNotNull('nomor_induk')->where('nomor_induk', '!=', '')->pluck('nomor_induk')->all());
-                $urut = self::urutTerbesar($pola, $tahun, array_keys($dipakai));
-            }
-
-            foreach ($daftar as $siswa) {
-                do {
-                    $urut++;
-                    $nis = self::formatNis($pola, $tahun, $urut);
-                } while (isset($dipakai[$nis]));
-                $dipakai[$nis] = true;
-                $siswa->update(['nomor_induk' => $nis]);
-            }
-            return $daftar->count();
-        });
-
-        return response()->json(['jumlah' => $jumlah]);
-    }
-
-    public static function formatNis(string $pola, int $tahun, int $urut): string
-    {
-        $nis = str_replace(['{TAHUN}', '{YY}'], [(string) $tahun, substr((string) $tahun, -2)], $pola);
-        return preg_replace_callback('/\{URUT(\d)\}/', fn ($m) => str_pad((string) $urut, (int) $m[1], '0', STR_PAD_LEFT), $nis);
-    }
-
-    /** Nomor urut terbesar yang sudah terpakai oleh NIS yang cocok dengan pola dan tahun ini. */
-    private static function urutTerbesar(string $pola, int $tahun, array $daftarNis): int
-    {
-        $bagian = preg_split('/(\{TAHUN\}|\{YY\}|\{URUT\d\})/', $pola, -1, PREG_SPLIT_DELIM_CAPTURE | PREG_SPLIT_NO_EMPTY);
-        $re = '';
-        foreach ($bagian as $b) {
-            if ($b === '{TAHUN}') $re .= $tahun;
-            elseif ($b === '{YY}') $re .= substr((string) $tahun, -2);
-            elseif (preg_match('/^\{URUT\d\}$/', $b)) $re .= '(\d+)';
-            else $re .= preg_quote($b, '/');
-        }
-        $maks = 0;
-        foreach ($daftarNis as $nis) {
-            if (preg_match('/^' . $re . '$/', trim((string) $nis), $m) && isset($m[1])) {
-                $maks = max($maks, (int) $m[1]);
-            }
-        }
-        return $maks;
     }
 
     /** Detail satu siswa beserta riwayat nilainya. */
@@ -211,7 +141,7 @@ class SiswaController extends Controller
 
             $nis = $atribut['nomor_induk'] ?? null;
             if ($nis !== null && isset($nisAda[$nis])) {
-                $atribut['nomor_induk'] = null; // NIS bentrok: kosongkan, bisa diberi ulang lewat Pengaturan
+                $atribut['nomor_induk'] = null; // NIS bentrok dengan siswa lain: kosongkan, bisa diisi manual di Buku Induk
             } elseif ($nis !== null) {
                 $nisAda[$nis] = true;
             }

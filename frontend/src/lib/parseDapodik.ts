@@ -1,6 +1,5 @@
-import { Siswa, OrangTua, emptySiswa } from "@/types/siswa";
+import { Siswa, OrangTua } from "@/types/siswa";
 import { Tingkat, tingkatDariKelas } from "@/lib/templateMapel";
-import { PengaturanSekolah, buatPembuatNis, polaNis } from "./pengaturan";
 
 // Setiap field Buku Induk yang bisa diisi dari file Dapodik, lengkap dengan
 // beberapa kemungkinan nama kolom yang biasa dipakai Dapodik/Excel sekolah.
@@ -128,86 +127,6 @@ export function applyMapping(rows: Record<string, unknown>[], mapping: ColumnMap
     if (typeof partial.jurusan === "string") partial.jurusan = singkatJurusan(partial.jurusan);
     return partial as Partial<Siswa>;
   });
-}
-
-export interface HasilPemilahanImport {
-  siswaBaru: Siswa[]; // belum ada di database -> langsung disimpan aktif (kelas/jurusan sudah pasti dari Dapodik)
-  siswaLama: { existing: Siswa; incoming: Partial<Siswa>; perubahan: string[] }[]; // sudah ada -> dilewati
-}
-
-export interface OpsiPemilahan {
-  /** Tahun masuk yang dipilih operator untuk SELURUH baris di file ini. */
-  tahunMasuk: number;
-  pengaturan: PengaturanSekolah;
-}
-
-/**
- * Pisahkan baris hasil import menjadi "siswa baru" (belum tercatat) vs "siswa lama"
- * (sudah ada di Buku Induk, dicocokkan lewat NISN).
- *
- * - Siswa baru langsung dicatat dengan tahun masuk pilihan operator. Jurusan & kelas sudah
- *   ikut dari file Dapodik. Kalau file tidak membawa NIS, NIS dibuat dari aturan di Pengaturan.
- * - Siswa yang sudah ada (NISN sama) DILEWATI, tidak ditimpa. Dapodik selalu mengirim ulang seluruh data,
- *   jadi hanya siswa yang benar-benar baru yang dimasukkan.
- */
-export function pisahkanBaruDanLama(
-  incomingList: Partial<Siswa>[],
-  existingList: Siswa[],
-  opsi: OpsiPemilahan
-): HasilPemilahanImport {
-  const { tahunMasuk, pengaturan } = opsi;
-
-  // Semua NIS yang sudah ada di database. Dipakai supaya NIS baru tidak pernah kembar.
-  const pembuatNis = buatPembuatNis(
-    polaNis(pengaturan),
-    tahunMasuk,
-    existingList.map((e) => e.nomorInduk)
-  );
-
-  const siswaBaru: Siswa[] = [];
-  const siswaLama: HasilPemilahanImport["siswaLama"] = [];
-
-  // Pencarian lewat Map (bukan find berulang) supaya tetap cepat untuk ratusan sampai ribuan siswa
-  const kunciNama = (nama?: string, tgl?: string) => `${(nama ?? "").trim().toLowerCase()}|${(tgl ?? "").trim()}`;
-  const perNisn = new Map<string, Siswa>();
-  const perNama = new Map<string, Siswa>();
-  for (const e of existingList) {
-    if (e.nisn?.trim()) perNisn.set(e.nisn.trim(), e);
-    if (e.namaLengkap && e.tanggalLahir) perNama.set(kunciNama(e.namaLengkap, e.tanggalLahir), e);
-  }
-  const sudahDiFile = new Set<string>(); // baris dobel di file yang sama
-
-  for (const incoming of incomingList) {
-    const nisn = incoming.nisn?.trim() ?? "";
-    // Dicocokkan lewat NISN; kalau file tidak membawa NISN, lewat nama + tanggal lahir
-    const existing = nisn ? perNisn.get(nisn) : incoming.namaLengkap && incoming.tanggalLahir ? perNama.get(kunciNama(incoming.namaLengkap, incoming.tanggalLahir)) : undefined;
-
-    const kunciFile = nisn || kunciNama(incoming.namaLengkap, incoming.tanggalLahir);
-    if (!existing && kunciFile !== "|" && sudahDiFile.has(kunciFile)) continue;
-    if (!existing && kunciFile !== "|") sudahDiFile.add(kunciFile);
-
-    if (existing) {
-      // Sudah ada di database: dilewati (tidak ditimpa), hanya dicatat untuk ringkasan
-      siswaLama.push({ existing, incoming, perubahan: [] });
-    } else {
-      // NIS dari file dipakai kalau ada dan belum dipakai siswa lain; selain itu dibuat berurutan
-      // sesuai urutan baris di file (26.K.001, 26.K.002, ...).
-      let nomorInduk = (incoming.nomorInduk ?? "").trim();
-      if (nomorInduk && !pembuatNis.sudahDipakai(nomorInduk)) pembuatNis.tandaiTerpakai(nomorInduk);
-      else nomorInduk = pembuatNis.berikutnya();
-      siswaBaru.push(
-        emptySiswa({
-          ...incoming,
-          nomorInduk,
-          tahunMasuk,
-          status: "aktif",
-          asalData: "dapodik_baru",
-        })
-      );
-    }
-  }
-
-  return { siswaBaru, siswaLama };
 }
 
 // ============================================================

@@ -7,7 +7,7 @@ function Dot({ show }: { show: boolean }) {
 
 interface BaseProps {
   label: string;
-  value: string;
+  value: string | null | undefined;
   onChange: (v: string) => void;
   kosong?: boolean;
   placeholder?: string;
@@ -22,7 +22,7 @@ export function TextField({ label, value, onChange, kosong, placeholder, type = 
       </label>
       <input
         type={type}
-        value={value}
+        value={value ?? ""}
         placeholder={placeholder}
         onChange={(e) => onChange(e.target.value)}
         className="w-full text-sm border border-gray-300 rounded-md px-3 py-1.5 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500"
@@ -44,7 +44,7 @@ export function SelectField({
         {label} <Dot show={!!kosong} />
       </label>
       <select
-        value={value}
+        value={value ?? ""}
         onChange={(e) => onChange(e.target.value)}
         className="w-full text-sm border border-gray-300 rounded-md px-3 py-1.5 bg-white focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500"
       >
@@ -66,7 +66,7 @@ export function TextAreaField({ label, value, onChange, kosong }: BaseProps) {
         {label} <Dot show={!!kosong} />
       </label>
       <textarea
-        value={value}
+        value={value ?? ""}
         onChange={(e) => onChange(e.target.value)}
         rows={3}
         className="w-full text-sm border border-gray-300 rounded-md px-3 py-1.5 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500"
