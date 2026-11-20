@@ -1,6 +1,6 @@
 import * as XLSX from "xlsx";
 import type { Siswa } from "@/types/siswa";
-import { tingkatDariKelas } from "./templateMapel";
+import { nomorSemester } from "./rekapNilai";
 
 const BULAN = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
 
@@ -61,18 +61,6 @@ export function orangTuaRows(s: Siswa) {
   ];
   if (s.wali.nama) baris.push({ peran: `Wali (${s.wali.hubungan || "-"})`, nama: s.wali.nama, pekerjaan: s.wali.pekerjaan, alamat: s.wali.alamat });
   return baris;
-}
-
-/** Nomor semester (1-6) sebuah catatan nilai, dari tahun masuk dan tahun pelajarannya. */
-function nomorSemester(s: Siswa, n: Siswa["nilai"][number]): number | null {
-  const sem = n.semester === "Semester 2" ? 2 : 1;
-  const tahun = parseInt(n.tahunAjaran.split("/")[0], 10);
-  if (s.tahunMasuk && !isNaN(tahun)) {
-    const nomor = (tahun - s.tahunMasuk) * 2 + sem;
-    if (nomor >= 1 && nomor <= 6) return nomor;
-  }
-  const t = tingkatDariKelas(n.kelas);
-  return t ? (["X", "XI", "XII"].indexOf(t) * 2 + sem) : null;
 }
 
 /** Matriks nilai: baris = mata pelajaran, kolom = semester 1-6. */

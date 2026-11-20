@@ -4,15 +4,16 @@ import { useEffect, useMemo, useState, use as usePromise } from "react";
 import Link from "next/link";
 import Shell from "@/components/Shell";
 import NilaiManualModal from "@/components/NilaiManualModal";
-import { getSiswaById } from "@/lib/api";
+import { getSiswaById, getPengaturan } from "@/lib/api";
+import { PENGATURAN_DEFAULT } from "@/lib/pengaturan";
+import { NAMA_SEMESTER, susunRekapNilai } from "@/lib/rekapNilai";
 import { Siswa } from "@/types/siswa";
-import { tingkatDariKelas } from "@/lib/templateMapel";
 
 export default function NilaiSiswaPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = usePromise(params);
   const [siswa, setSiswa] = useState<Siswa | null>(null);
   const [loading, setLoading] = useState(true);
-  const [tahunAjaranFilter, setTahunAjaranFilter] = useState<string>("semua");
+  const [namaSekolah, setNamaSekolah] = useState(PENGATURAN_DEFAULT.namaSekolah);
   const [modalManualOpen, setModalManualOpen] = useState(false);
 
   async function muat() {
@@ -28,24 +29,16 @@ export default function NilaiSiswaPage({ params }: { params: Promise<{ id: strin
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
-  const daftarTahunAjaran = useMemo(() => {
-    if (!siswa) return [];
-    return Array.from(new Set(siswa.nilai.map((n) => n.tahunAjaran))).sort((a, b) => b.localeCompare(a));
-  }, [siswa]);
+  useEffect(() => {
+    getPengaturan()
+      .then((p) => {
+        if (p.namaSekolah) setNamaSekolah(p.namaSekolah);
+      })
+      .catch(() => undefined);
+  }, []);
 
-  const nilaiTertampil = useMemo(() => {
-    if (!siswa) return [];
-    const rankTingkat = (kelas: string) => {
-      const t = tingkatDariKelas(kelas);
-      return t === "X" ? 0 : t === "XI" ? 1 : t === "XII" ? 2 : 3;
-    };
-    return siswa.nilai
-      .filter((n) => tahunAjaranFilter === "semua" || n.tahunAjaran === tahunAjaranFilter)
-      .sort(
-        (a, b) =>
-          a.tahunAjaran.localeCompare(b.tahunAjaran) || rankTingkat(a.kelas) - rankTingkat(b.kelas) || a.semester.localeCompare(b.semester)
-      );
-  }, [siswa, tahunAjaranFilter]);
+  const rekap = useMemo(() => (siswa ? susunRekapNilai(siswa) : null), [siswa]);
+  const daftarPkl = useMemo(() => (siswa ? siswa.nilai.filter((n) => n.pkl && (n.pkl.namaInstansi || n.pkl.alamat)) : []), [siswa]);
 
   if (loading) {
     return (
@@ -65,10 +58,10 @@ export default function NilaiSiswaPage({ params }: { params: Promise<{ id: strin
 
   return (
     <Shell bacaSaja crumb={`Nilai — ${siswa.namaLengkap}`}>
-      <div className="p-6 max-w-4xl space-y-5">
+      <div className="p-6 max-w-5xl space-y-5">
         <div className="flex items-center justify-between flex-wrap gap-3">
           <div>
-            <h1 className="text-xl font-bold text-gray-900">Riwayat Nilai</h1>
+            <h1 className="text-xl font-bold text-gray-900">Rekapitulasi Nilai</h1>
             <p className="text-sm text-gray-500 mt-1">
               {siswa.namaLengkap} &middot; NISN {siswa.nisn || "-"}
             </p>
@@ -89,74 +82,88 @@ export default function NilaiSiswaPage({ params }: { params: Promise<{ id: strin
           </div>
         </div>
 
-        {daftarTahunAjaran.length > 0 && (
-          <div className="bg-white rounded-lg border border-gray-200 shadow-sm p-3 flex items-center gap-3">
-            <label className="text-xs font-semibold text-gray-600 flex items-center gap-1.5">
-              <i className="fa-regular fa-calendar text-gray-400" /> Tahun Ajaran:
-            </label>
-            <select
-              value={tahunAjaranFilter}
-              onChange={(e) => setTahunAjaranFilter(e.target.value)}
-              className="text-xs border border-gray-300 rounded-md px-2 py-1.5 bg-white"
-            >
-              <option value="semua">Semua tahun ajaran ({daftarTahunAjaran.length})</option>
-              {daftarTahunAjaran.map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
+        <div className="bg-white rounded-lg border border-gray-200 shadow-sm p-5">
+          <p className="text-sm font-bold text-gray-900 tracking-wide">REKAPITULASI NILAI SISWA</p>
+          <dl className="mt-3 text-sm text-gray-800 space-y-0.5">
+            <div className="flex gap-2">
+              <dt className="w-28 shrink-0">Nama Sekolah</dt>
+              <dd>: {namaSekolah}</dd>
+            </div>
+            <div className="flex gap-2">
+              <dt className="w-28 shrink-0">Nama Siswa</dt>
+              <dd>: {siswa.namaLengkap}</dd>
+            </div>
+            <div className="flex gap-2">
+              <dt className="w-28 shrink-0">NIS / NISN</dt>
+              <dd>
+                : {siswa.nomorInduk || "-"} / {siswa.nisn || "-"}
+              </dd>
+            </div>
+          </dl>
 
-        {siswa.nilai.length === 0 && (
-          <div className="bg-white rounded-lg border border-gray-200 shadow-sm p-10 text-center">
-            <i className="fa-solid fa-graduation-cap text-gray-300 text-3xl mb-3" />
-            <p className="text-sm text-gray-500">Belum ada data nilai untuk siswa ini.</p>
-            <p className="text-xs text-gray-400 mt-1">
-              Gunakan <span className="font-semibold">Input Nilai Manual</span> untuk siswa pindahan (satu per satu), atau{" "}
+          <div className="mt-4 overflow-x-auto">
+            <table className="w-full min-w-[720px] text-sm border-collapse">
+              <thead>
+                <tr>
+                  <th className="border border-gray-300 px-2 py-1.5 text-left font-bold text-gray-900 w-12">No</th>
+                  <th className="border border-gray-300 px-2 py-1.5 text-left font-bold text-gray-900">Mata Pelajaran</th>
+                  {NAMA_SEMESTER.map((k) => (
+                    <th key={k} className="border border-gray-300 px-2 py-1.5 text-center font-bold text-gray-900 w-24">
+                      Semester {k}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {rekap && rekap.baris.length === 0 && (
+                  <tr>
+                    <td colSpan={2 + NAMA_SEMESTER.length} className="border border-gray-300 px-2 py-6 text-center text-gray-400">
+                      Belum ada data nilai
+                    </td>
+                  </tr>
+                )}
+                {rekap?.baris.map((b) => (
+                  <tr key={b.no}>
+                    <td className="border border-gray-300 px-2 py-1.5 text-right text-gray-900">{b.no}</td>
+                    <td className="border border-gray-300 px-2 py-1.5 text-gray-900">{b.mapel}</td>
+                    {NAMA_SEMESTER.map((k) => (
+                      <td key={k} className="border border-gray-300 px-2 py-1.5 text-center font-semibold text-gray-900">
+                        {b.nilai[k] ?? ""}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {rekap && rekap.baris.length === 0 ? (
+            <p className="text-xs text-gray-400 mt-3">
+              Belum ada nilai yang diinput. Gunakan <span className="font-semibold">Input Nilai Manual</span> untuk siswa pindahan (satu per satu), atau{" "}
               <span className="font-semibold">Import Nilai Massal</span> untuk satu kelas sekaligus.
             </p>
-          </div>
-        )}
-
-        <div className="space-y-4">
-          {nilaiTertampil.map((n) => (
-            <div key={n.id} className="bg-white rounded-lg border border-gray-200 shadow-sm p-5">
-              <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
-                <p className="text-sm font-bold text-gray-800 flex items-center gap-2">
-                  <span className="bg-blue-100 text-blue-700 text-[10px] px-2 py-0.5 rounded font-bold">TA {n.tahunAjaran}</span>
-                  Kelas {n.kelas} &middot; {n.semester}
-                </p>
-                {n.cocokOtomatis && (
-                  <span className="text-[10px] font-semibold text-green-700 bg-green-100 border border-green-200 rounded px-2 py-0.5">
-                    Dicocokkan otomatis dari {n.sumberFile}
-                  </span>
-                )}
-              </div>
-              <table className="w-full text-xs">
-                <tbody className="divide-y divide-gray-100">
-                  {n.mapel.map((m) => (
-                    <tr key={m.mapel}>
-                      <td className="py-1.5 text-gray-600">{m.mapel}</td>
-                      <td className="py-1.5 text-right font-semibold text-gray-800">{m.nilai}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-
-              {n.pkl && (n.pkl.namaInstansi || n.pkl.alamat) && (
-                <div className="mt-3 pt-3 border-t border-gray-100 text-xs">
-                  <p className="font-bold text-gray-700 mb-1">
-                    <i className="fa-solid fa-briefcase text-gray-400 mr-1" /> Praktik Kerja Lapangan
-                  </p>
-                  <p className="text-gray-600">Instansi: {n.pkl.namaInstansi || "-"}</p>
-                  <p className="text-gray-600">Lama: {n.pkl.lamaBulan || "-"} bulan</p>
-                </div>
-              )}
-            </div>
-          ))}
+          ) : (
+            <p className="text-xs text-gray-400 mt-3">
+              Mata pelajaran mengikuti data nilai yang sudah diinput. Kolom kosong berarti mapel itu tidak ada nilainya di semester tersebut.
+            </p>
+          )}
+          {rekap && rekap.tidakTertempatkan > 0 && (
+            <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-3 py-2 mt-3">
+              {rekap.tidakTertempatkan} nilai tidak bisa ditempatkan ke Semester 1-6 karena tahun ajaran atau kelasnya tidak terbaca. Cek tahun masuk dan
+              kelas siswa ini.
+            </p>
+          )}
         </div>
+
+        {daftarPkl.map((n) => (
+          <div key={n.id} className="bg-white rounded-lg border border-gray-200 shadow-sm p-4 text-xs">
+            <p className="font-bold text-gray-700 mb-1">
+              <i className="fa-solid fa-briefcase text-gray-400 mr-1" /> Praktik Kerja Lapangan &middot; Kelas {n.kelas} &middot; TA {n.tahunAjaran}
+            </p>
+            <p className="text-gray-600">Instansi: {n.pkl?.namaInstansi || "-"}</p>
+            <p className="text-gray-600">Lama: {n.pkl?.lamaBulan || "-"} bulan</p>
+          </div>
+        ))}
       </div>
 
       {modalManualOpen && (
