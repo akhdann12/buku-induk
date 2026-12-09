@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { parseExcelFile, parseGoogleSheets, ParsedSheet, unduhTemplateExcel } from "@/lib/parseExcelFile";
+import { parseExcelFile, parseGoogleSheets, ParsedSheet } from "@/lib/parseExcelFile";
 import { cocokkanNilaiKeSiswa, buatObjekNilaiSemester, BarisNilaiImport } from "@/lib/parseNilai";
 import { getSiswaList, simpanNilaiMassal, listTahunMasuk, TahunMasukItem } from "@/lib/api";
 import { infoSemester, semesterTerlewat } from "@/lib/nilaiStatus";
-import { templateMapelUntukTingkat } from "@/lib/templateMapel";
+import { Tingkat } from "@/lib/templateMapel";
+import { jurusanAngkatan, semesterUntukTingkat, siswaDiKelas, tingkatSekarang, TINGKAT_LIST } from "@/lib/nilaiTools";
+import TemplateMapelModal from "@/components/TemplateMapelModal";
 import { Siswa } from "@/types/siswa";
 import ProgressBawah from "@/components/ProgressBawah";
 
@@ -14,16 +16,17 @@ type Sumber = "file" | "sheets";
 
 /**
  * Alur impor nilai:
- *   1. pilih angkatan (tahun ajaran)  2. pilih semester  3. berikan file atau link Google Sheets
- *   -> sistem mencocokkan nama/NISN di file dengan siswa angkatan itu -> simpan.
- * Tidak per kelas: satu file boleh hanya berisi sebagian siswa (mis. satu jurusan); siswa lain
- * di angkatan itu dibiarkan dan tetap ditandai "nilai kosong" di Data Siswa.
+ *   1. pilih angkatan  2. pilih kelas (tingkat + jurusan)  3. pilih semester (2 pilihan sesuai tingkat)
+ *   4. (opsional) unduh template: popup mapel -> Excel berisi seluruh siswa kelas itu
+ *   5. unggah file / link Google Sheets -> dicocokkan ke siswa kelas itu -> simpan.
  */
 export default function ImportNilaiModal({ onClose, onSelesai }: { onClose: () => void; onSelesai: () => void }) {
   const [step, setStep] = useState<Step>("setup");
   const [siswaList, setSiswaList] = useState<Siswa[]>([]);
   const [tahunOptions, setTahunOptions] = useState<TahunMasukItem[]>([]);
   const [angkatan, setAngkatan] = useState<number | "">("");
+  const [kelasPilih, setKelasPilih] = useState(""); // "XII|RPL"
+  const [modalTemplate, setModalTemplate] = useState(false);
   const [semesterKe, setSemesterKe] = useState<number | "">("");
   const [sumber, setSumber] = useState<Sumber>("file");
   const [linkSheets, setLinkSheets] = useState("");
@@ -42,15 +45,25 @@ export default function ImportNilaiModal({ onClose, onSelesai }: { onClose: () =
     listTahunMasuk().then(setTahunOptions);
   }, []);
 
-  const siswaAngkatan = useMemo(() => (angkatan === "" ? [] : siswaList.filter((s) => s.tahunMasuk === angkatan)), [siswaList, angkatan]);
+  const daftarJurusan = useMemo(() => (angkatan === "" ? [] : jurusanAngkatan(siswaList, angkatan)), [siswaList, angkatan]);
+  const tingkatKelas = (kelasPilih ? kelasPilih.split("|")[0] : null) as Tingkat | null;
+  const jurusanKelas = kelasPilih ? kelasPilih.split("|")[1] ?? "" : "";
+  const siswaKelas = useMemo(
+    () => (angkatan === "" || !kelasPilih ? [] : siswaDiKelas(siswaList, angkatan, kelasPilih.split("|")[1] ?? "")),
+    [siswaList, angkatan, kelasPilih]
+  );
   const info = angkatan !== "" && semesterKe !== "" ? infoSemester(semesterKe, angkatan) : null;
-  const konteksLengkap = info !== null;
+  const konteksLengkap = info !== null && siswaKelas.length > 0;
   const belumBerjalan = angkatan !== "" && semesterKe !== "" && semesterKe > semesterTerlewat(angkatan) + 1;
 
-  function unduhTemplate() {
-    if (!info) return;
-    const semuaMapel = templateMapelUntukTingkat(info.tingkat).flatMap((k) => k.mapel);
-    unduhTemplateExcel(`Template_Nilai_Angkatan_${angkatan}_Semester_${semesterKe}.xlsx`, ["NISN", "Nama Peserta Didik", ...semuaMapel]);
+  function ubahAngkatan(v: number | "") {
+    setAngkatan(v);
+    setKelasPilih("");
+    setSemesterKe("");
+  }
+  function ubahKelas(v: string) {
+    setKelasPilih(v);
+    setSemesterKe("");
   }
 
   function terimaHasilBaca(result: ParsedSheet, nama: string) {
@@ -60,7 +73,7 @@ export default function ImportNilaiModal({ onClose, onSelesai }: { onClose: () =
     }
     setFileName(nama);
     setOverride({});
-    setHasil(cocokkanNilaiKeSiswa(result.rows, result.headers, siswaAngkatan));
+    setHasil(cocokkanNilaiKeSiswa(result.rows, result.headers, siswaKelas));
     setStep("cocokkan");
   }
 
@@ -103,7 +116,7 @@ export default function ImportNilaiModal({ onClose, onSelesai }: { onClose: () =
   const terpilih = hasil.map((b) => ({ baris: b, siswa: siswaTerpilih(b) }));
   const jumlahCocok = terpilih.filter((t) => t.siswa).length;
   const idTercocok = new Set(terpilih.map((t) => t.siswa?.id).filter(Boolean));
-  const tidakAdaDiFile = siswaAngkatan.filter((s) => s.status === "aktif" && !idTercocok.has(s.id)).length;
+  const tidakAdaDiFile = siswaKelas.filter((s) => s.status === "aktif" && !idTercocok.has(s.id)).length;
 
   async function simpanSemua() {
     if (!info) return;
@@ -142,10 +155,11 @@ export default function ImportNilaiModal({ onClose, onSelesai }: { onClose: () =
               {info ? (
                 <>
                   Angkatan <span className="font-semibold text-blue-700">{String(angkatan).slice(-2)}</span> ·{" "}
-                  <span className="font-semibold text-blue-700">Semester {semesterKe}</span> (Kelas {info.tingkat}, tahun pelajaran {info.tahunAjaran})
+                  <span className="font-semibold text-blue-700">Kelas {info.tingkat} {jurusanKelas}</span> ·{" "}
+                  <span className="font-semibold text-blue-700">Semester {semesterKe}</span> (T.A. {info.tahunAjaran})
                 </>
               ) : (
-                "Pilih angkatan dan semester, lalu berikan file nilai atau link spreadsheet"
+                "Pilih angkatan, kelas, dan semester, lalu berikan file nilai atau link spreadsheet"
               )}
             </p>
           </div>
@@ -159,14 +173,14 @@ export default function ImportNilaiModal({ onClose, onSelesai }: { onClose: () =
             <div className="space-y-5">
               <div className="bg-blue-50 border border-blue-100 rounded-lg p-4">
                 <p className="text-xs font-bold text-blue-800 mb-3 flex items-center gap-2">
-                  <i className="fa-solid fa-circle-info" /> Pilih angkatan, lalu semester ke berapa
+                  <i className="fa-solid fa-circle-info" /> Pilih angkatan, kelas, lalu semester ke berapa
                 </p>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
-                    <label className="text-[11px] font-medium text-gray-600 block mb-1">1. Angkatan (tahun ajaran masuk)</label>
+                    <label className="text-[11px] font-medium text-gray-600 block mb-1">1. Angkatan</label>
                     <select
                       value={angkatan}
-                      onChange={(e) => setAngkatan(e.target.value === "" ? "" : Number(e.target.value))}
+                      onChange={(e) => ubahAngkatan(e.target.value === "" ? "" : Number(e.target.value))}
                       className="w-full text-xs border border-gray-300 rounded-md px-2 py-2 bg-white"
                     >
                       <option value="">Pilih angkatan...</option>
@@ -181,18 +195,41 @@ export default function ImportNilaiModal({ onClose, onSelesai }: { onClose: () =
                     </select>
                   </div>
                   <div>
-                    <label className="text-[11px] font-medium text-gray-600 block mb-1">2. Semester</label>
+                    <label className="text-[11px] font-medium text-gray-600 block mb-1">2. Kelas</label>
+                    <select
+                      value={kelasPilih}
+                      onChange={(e) => ubahKelas(e.target.value)}
+                      disabled={angkatan === ""}
+                      className="w-full text-xs border border-gray-300 rounded-md px-2 py-2 bg-white disabled:bg-gray-100"
+                    >
+                      <option value="">{angkatan === "" ? "Pilih angkatan dulu" : "Pilih kelas..."}</option>
+                      {angkatan !== "" &&
+                        TINGKAT_LIST.map((t) => (
+                          <optgroup key={t} label={`Kelas ${t}${t === tingkatSekarang(angkatan) ? " (sedang berjalan)" : ""}`}>
+                            {daftarJurusan.map((j) => (
+                              <option key={`${t}|${j}`} value={`${t}|${j}`}>
+                                {t} {j} · {siswaDiKelas(siswaList, angkatan, j).length} siswa
+                              </option>
+                            ))}
+                          </optgroup>
+                        ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-medium text-gray-600 block mb-1">3. Semester</label>
                     <select
                       value={semesterKe}
                       onChange={(e) => setSemesterKe(e.target.value === "" ? "" : Number(e.target.value))}
-                      className="w-full text-xs border border-gray-300 rounded-md px-2 py-2 bg-white"
+                      disabled={!tingkatKelas}
+                      className="w-full text-xs border border-gray-300 rounded-md px-2 py-2 bg-white disabled:bg-gray-100"
                     >
-                      <option value="">Pilih semester...</option>
-                      {[1, 2, 3, 4, 5, 6].map((n) => (
-                        <option key={n} value={n}>
-                          Semester {n} · Kelas {["X", "XI", "XII"][Math.floor((n - 1) / 2)]} ({n % 2 === 1 ? "Ganjil" : "Genap"})
-                        </option>
-                      ))}
+                      <option value="">{tingkatKelas ? "Pilih semester..." : "Pilih kelas dulu"}</option>
+                      {tingkatKelas &&
+                        semesterUntukTingkat(tingkatKelas).map((n) => (
+                          <option key={n} value={n}>
+                            Semester {n} ({n % 2 === 1 ? "Ganjil" : "Genap"})
+                          </option>
+                        ))}
                     </select>
                   </div>
                 </div>
@@ -206,18 +243,18 @@ export default function ImportNilaiModal({ onClose, onSelesai }: { onClose: () =
               <div className="flex items-center justify-between">
                 <p className="text-xs text-gray-500">Belum tahu kolom apa saja yang dibutuhkan?</p>
                 <button
-                  onClick={unduhTemplate}
-                  disabled={!info}
+                  onClick={() => setModalTemplate(true)}
+                  disabled={!konteksLengkap}
                   className="text-xs font-semibold text-blue-700 hover:underline disabled:opacity-40 disabled:no-underline flex items-center gap-1"
                 >
-                  <i className="fa-solid fa-file-arrow-down" /> Unduh Template Excel ({info ? `Kelas ${info.tingkat}` : "pilih semester dulu"})
+                  <i className="fa-solid fa-file-arrow-down" /> Unduh Template Excel ({konteksLengkap ? `${info!.tingkat} ${jurusanKelas} · Sem ${semesterKe}` : "pilih angkatan, kelas & semester dulu"})
                 </button>
               </div>
 
               <div>
                 <p className="text-xs text-gray-500 mb-2">
                   Format: kolom <strong>NISN</strong> (kunci pencocokan paling akurat), <strong>Nama Peserta Didik</strong>, lalu satu kolom per mata pelajaran.
-                  File boleh hanya berisi sebagian siswa (mis. satu jurusan saja); siswa lain di angkatan ini tidak diubah.
+                  Paling mudah: unduh template di atas (sudah berisi semua siswa kelas ini), isi nilainya, lalu unggah di sini.
                 </p>
 
                 <div className="grid grid-cols-2 bg-gray-100 rounded-lg p-1 text-xs font-semibold mb-3">
@@ -275,7 +312,7 @@ export default function ImportNilaiModal({ onClose, onSelesai }: { onClose: () =
                     <p className="text-[11px] text-gray-500 mt-2">Bagikan spreadsheet dengan akses &quot;Siapa saja yang memiliki link&quot; (cukup lihat).</p>
                   </div>
                 )}
-                {!konteksLengkap && <p className="text-[11px] text-amber-600 mt-2">Pilih angkatan dan semester di atas dulu.</p>}
+                {!konteksLengkap && <p className="text-[11px] text-amber-600 mt-2">Pilih angkatan, kelas, dan semester di atas dulu.</p>}
                 {errorFile && <p className="text-xs text-red-600 mt-2">{errorFile}</p>}
               </div>
             </div>
@@ -285,11 +322,11 @@ export default function ImportNilaiModal({ onClose, onSelesai }: { onClose: () =
             <div>
               <div className="flex flex-wrap items-center gap-3 mb-3">
                 <p className="text-xs font-bold text-gray-800">
-                  Hasil Pencocokan &middot; {jumlahCocok}/{hasil.length} baris cocok dengan siswa angkatan {String(angkatan).slice(-2)}
+                  Hasil Pencocokan &middot; {jumlahCocok}/{hasil.length} baris cocok dengan siswa kelas {tingkatKelas} {jurusanKelas}
                 </p>
                 {tidakAdaDiFile > 0 && (
                   <span className="text-[11px] text-gray-600 bg-gray-100 border border-gray-200 rounded px-2 py-0.5">
-                    {tidakAdaDiFile} siswa aktif angkatan ini tidak ada di file (nilainya tidak diubah)
+                    {tidakAdaDiFile} siswa aktif kelas ini tidak ada di file (nilainya tidak diubah)
                   </span>
                 )}
               </div>
@@ -318,7 +355,7 @@ export default function ImportNilaiModal({ onClose, onSelesai }: { onClose: () =
                             className="text-xs border border-gray-300 rounded px-2 py-1 bg-white w-48"
                           >
                             <option value="">&mdash; Tidak dicocokkan &mdash;</option>
-                            {siswaAngkatan.map((s) => (
+                            {siswaKelas.map((s) => (
                               <option key={s.id} value={s.id}>
                                 {s.namaLengkap} ({s.nisn || "-"})
                               </option>
@@ -333,7 +370,7 @@ export default function ImportNilaiModal({ onClose, onSelesai }: { onClose: () =
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1 text-amber-700 bg-amber-100 rounded px-2 py-0.5 text-[10px] font-semibold">
-                              <i className="fa-solid fa-triangle-exclamation" /> Tidak ditemukan di angkatan ini
+                              <i className="fa-solid fa-triangle-exclamation" /> Tidak ditemukan di kelas ini
                             </span>
                           )}
                         </td>
@@ -351,7 +388,7 @@ export default function ImportNilaiModal({ onClose, onSelesai }: { onClose: () =
               <i className="fa-solid fa-circle-check text-green-600 text-4xl mb-3" />
               <h3 className="font-bold text-gray-800 text-lg">Nilai Berhasil Disimpan</h3>
               <p className="text-sm text-gray-500 mt-1">
-                Nilai {ringkasan?.tersimpan ?? jumlahCocok} siswa angkatan {String(angkatan).slice(-2)} untuk Semester {semesterKe} sudah masuk.
+                Nilai {ringkasan?.tersimpan ?? jumlahCocok} siswa kelas {tingkatKelas} {jurusanKelas} (angkatan {String(angkatan).slice(-2)}) untuk Semester {semesterKe} sudah masuk.
               </p>
             </div>
           )}
@@ -382,6 +419,16 @@ export default function ImportNilaiModal({ onClose, onSelesai }: { onClose: () =
           )}
         </div>
       </div>
+      {modalTemplate && info && angkatan !== "" && (
+        <TemplateMapelModal
+          angkatan={angkatan}
+          tingkat={info.tingkat}
+          jurusan={jurusanKelas}
+          semesterNo={info.nomor}
+          siswaKelas={siswaKelas}
+          onClose={() => setModalTemplate(false)}
+        />
+      )}
       {progres && <ProgressBawah judul="Menyimpan nilai..." selesai={progres.selesai} total={progres.total} />}
     </div>
   );

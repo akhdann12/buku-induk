@@ -10,6 +10,7 @@ const SEMUA: Peran[] = ["super_admin", "admin", "pengawas"];
 const MENU: { href: string; label: string; icon: string; peran: Peran[] }[] = [
   { href: "/dashboard", label: "Dashboard", icon: "fa-solid fa-chart-pie", peran: SEMUA },
   { href: "/siswa", label: "Data Siswa", icon: "fa-regular fa-folder-open", peran: SEMUA },
+  { href: "/eligibel", label: "Eligibilitas", icon: "fa-solid fa-ranking-star", peran: SEMUA },
   { href: "/users", label: "User Aplikasi", icon: "fa-solid fa-users-gear", peran: ["super_admin"] },
   { href: "/settings", label: "Pengaturan", icon: "fa-solid fa-sliders", peran: ["super_admin", "admin"] },
 ];

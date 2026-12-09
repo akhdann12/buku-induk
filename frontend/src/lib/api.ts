@@ -2,6 +2,7 @@ import { Siswa, NilaiSemester, emptySiswa } from "@/types/siswa";
 import { ImportLog } from "@/types/importLog";
 import * as db from "./db";
 import { PengaturanSekolah, gabungkanDenganDefault } from "./pengaturan";
+import type { PetaTemplate, TemplateTersimpan } from "./templateTersimpan";
 import { tahunAjaranSekarang } from "./tahunAjaran";
 import { bacaToken, tandaiSesiBerakhir } from "./authToken";
 import type { AkunLogin } from "./auth";
@@ -573,4 +574,34 @@ export async function cabutKodePengawas(id: string): Promise<void> {
 
 export async function hapusKodePengawas(id: string): Promise<void> {
   await panggil(`/kode-pengawas/${id}`, { method: "DELETE" });
+}
+
+// ============================================================
+// TEMPLATE MAPEL NILAI (untuk rekomendasi antar-kelas)
+// ============================================================
+
+const KUNCI_TEMPLATE_LOKAL = "buku-induk:template-mapel";
+
+export async function getTemplateTersimpan(): Promise<PetaTemplate> {
+  try {
+    if (pakaiApiSungguhan) {
+      // ENDPOINT LARAVEL: GET /api/template-mapel -> { data: { [kunci]: TemplateTersimpan } }
+      return (await panggil<ApiEnvelope<PetaTemplate>>("/template-mapel"))?.data ?? {};
+    }
+    const raw = typeof window !== "undefined" ? window.localStorage.getItem(KUNCI_TEMPLATE_LOKAL) : null;
+    return raw ? (JSON.parse(raw) as PetaTemplate) : {};
+  } catch {
+    return {};
+  }
+}
+
+export async function simpanTemplateTersimpan(kunci: string, t: TemplateTersimpan): Promise<void> {
+  if (pakaiApiSungguhan) {
+    // ENDPOINT LARAVEL: PUT /api/template-mapel { kunci, angkatan, tingkat, jurusan, semester, mapel }
+    await panggil("/template-mapel", { method: "PUT", body: JSON.stringify({ kunci, ...t }) });
+    return;
+  }
+  const semua = await getTemplateTersimpan();
+  semua[kunci] = { ...t, diperbarui: new Date().toISOString() };
+  window.localStorage.setItem(KUNCI_TEMPLATE_LOKAL, JSON.stringify(semua));
 }

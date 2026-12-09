@@ -61,3 +61,23 @@ export function unduhTemplateExcel(namaFile: string, headers: string[], contohBa
   XLSX.utils.book_append_sheet(workbook, worksheet, "Template");
   XLSX.writeFile(workbook, namaFile);
 }
+
+export interface SheetExcel {
+  nama: string;
+  headers: string[];
+  rows: Record<string, string | number>[];
+  /** lebar kolom (karakter), opsional */
+  lebar?: number[];
+}
+
+/** Unduh .xlsx dengan beberapa sheet. Sheet pertama = yang dibaca importer, jadi taruh data utama di urutan pertama. */
+export function unduhExcelBanyakSheet(namaFile: string, sheets: SheetExcel[]) {
+  const workbook = XLSX.utils.book_new();
+  for (const s of sheets) {
+    const data = s.rows.length > 0 ? s.rows : [Object.fromEntries(s.headers.map((h) => [h, ""]))];
+    const ws = XLSX.utils.json_to_sheet(data, { header: s.headers });
+    ws["!cols"] = s.headers.map((h, i) => ({ wch: s.lebar?.[i] ?? Math.max(10, Math.min(34, h.length + 4)) }));
+    XLSX.utils.book_append_sheet(workbook, ws, s.nama.replace(/[\\/?*[\]:]/g, "-").slice(0, 31));
+  }
+  XLSX.writeFile(workbook, namaFile);
+}

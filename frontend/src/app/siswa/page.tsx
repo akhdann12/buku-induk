@@ -9,6 +9,7 @@ import Shell from "@/components/Shell";
 import ImportSiswaModal from "@/components/ImportSiswaModal";
 import ImportNilaiModal from "@/components/ImportNilaiModal";
 import ExportSiswaModal from "@/components/ExportSiswaModal";
+import ExportNilaiModal from "@/components/ExportNilaiModal";
 import { getSiswaList, listKelasTersedia, listTahunMasuk } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { Siswa, hitungKelengkapan } from "@/types/siswa";
@@ -70,6 +71,7 @@ function SiswaListPage() {
   const [modalNilaiOpen, setModalNilaiOpen] = useState(() => searchParams.get("buka") === "nilai");
   const [modalNilaiKey, setModalNilaiKey] = useState(0);
   const [modalExportOpen, setModalExportOpen] = useState(false);
+  const [modalExportNilaiOpen, setModalExportNilaiOpen] = useState(false);
 
   const [error, setError] = useState<string | null>(null);
 
@@ -213,6 +215,18 @@ function SiswaListPage() {
               >
                 <i className="fa-solid fa-file-arrow-down text-gray-400" /> Export Data
               </button>
+              <button
+                onClick={() => setModalExportNilaiOpen(true)}
+                className="bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 px-4 py-1.5 rounded-md text-xs font-medium transition flex items-center gap-2"
+              >
+                <i className="fa-solid fa-table-list text-gray-400" /> Export Nilai
+              </button>
+              <Link
+                href="/eligibel"
+                className="bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 px-4 py-1.5 rounded-md text-xs font-medium transition flex items-center gap-2"
+              >
+                <i className="fa-solid fa-ranking-star text-gray-400" /> Eligibilitas
+              </Link>
             </div>
             {bisaUbah && <button onClick={() => setModalTambahOpen(true)} className="bg-[#1e3a8a] text-white hover:bg-blue-800 px-4 py-2 rounded-md text-xs font-medium transition flex items-center gap-2 justify-center shadow-sm">
               <i className="fa-solid fa-user-plus" /> Tambah Siswa Manual
@@ -524,6 +538,10 @@ function SiswaListPage() {
 
       {modalExportOpen && (
         <ExportSiswaModal siswaList={siswa} kelasOptions={kelasOptions} onClose={() => setModalExportOpen(false)} />
+      )}
+
+      {modalExportNilaiOpen && (
+        <ExportNilaiModal siswaList={siswa} kelasOptions={kelasOptions} onClose={() => setModalExportNilaiOpen(false)} />
       )}
     </Shell>
   );

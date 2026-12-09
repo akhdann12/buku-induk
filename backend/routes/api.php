@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\NilaiImportController;
 use App\Http\Controllers\Api\PengaturanController;
 use App\Http\Controllers\Api\SiswaController;
 use App\Http\Controllers\Api\TahunAjaranController;
+use App\Http\Controllers\Api\TemplateMapelController;
 use App\Http\Controllers\Api\UserController;
 use Illuminate\Support\Facades\Route;
 
@@ -32,6 +33,7 @@ Route::middleware(['auth:sanctum', 'peran:super_admin,admin,pengawas'])->group(f
     Route::get('siswa', [SiswaController::class, 'index']);
     Route::get('siswa/{id}', [SiswaController::class, 'show']);
     Route::get('pengaturan', [PengaturanController::class, 'show']);
+    Route::get('template-mapel', [TemplateMapelController::class, 'show']);
     Route::get('kelas', [KelasController::class, 'index']);
     Route::get('tahun-ajaran', [TahunAjaranController::class, 'index']);
 });
@@ -45,6 +47,7 @@ Route::middleware(['auth:sanctum', 'peran:super_admin,admin'])->group(function (
     Route::delete('siswa/{id}', [SiswaController::class, 'destroy']);
 
     Route::put('pengaturan', [PengaturanController::class, 'update']);
+    Route::put('template-mapel', [TemplateMapelController::class, 'update']);
     Route::post('tahun-ajaran', [TahunAjaranController::class, 'store']);
 
     Route::prefix('import/dapodik')->group(function () {
